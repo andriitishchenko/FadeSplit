@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FadeSplit: split long mixes into tracks on a Mac</title>
+<meta name="description" content="A free Mac app that splits a long MP3 mix into separate tracks automatically, at the fade-outs, without quality loss. Skips songs that repeat across mixes.">
+<link rel="canonical" href="https://andriitishchenko.github.io/FadeSplit/">
+<meta property="og:title" content="FadeSplit">
+<meta property="og:description" content="Splits long mixes into tracks at the fade-outs, without quality loss. Free, for Mac.">
+<meta property="og:image" content="https://andriitishchenko.github.io/FadeSplit/images/done.png">
+<link rel="icon" type="image/png" href="icon.png">
+<style>
+:root {
+  color-scheme: light dark;
+  --ink: #4a3558; --soft: #6c5877; --card: #fff; --berry: #b93069; --button: #b93069; --line: #4a3558;
+  --top: #ffd3e3; --bottom: #ded8ff; --page: #fff6fa; --rule: #ecd5e2; --label: #fff7ed;
+  --round: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #f6eafb; --soft: #cbbad5; --card: #3a2c48; --berry: #ff8fbe; --button: #c93a78; --line: #f6eafb; --top: #43294f; --bottom: #272e59; --page: #211930; --rule: #4c3a5c; --label: #2a1f38; }
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 17px/1.6 system-ui, -apple-system, sans-serif; overflow-x: clip; }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+a { color: var(--berry); text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--berry); outline-offset: 3px; border-radius: 8px; }
+h1, h2, h3 { font-family: var(--round); line-height: 1.1; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2.4rem, 6.4vw, 4.3rem); font-weight: 800; letter-spacing: -.02em; max-width: 13ch; }
+h2 { font-size: clamp(1.7rem, 3.6vw, 2.5rem); font-weight: 800; }
+h3 { font-size: 1.2rem; font-weight: 700; }
+p { margin: 0; }
+
+header { background: linear-gradient(160deg, var(--top), var(--bottom)); padding-bottom: 72px; }
+nav { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 18px 0; }
+nav b { display: flex; align-items: center; gap: 8px; margin-right: auto; font: 800 1.2rem var(--round); }
+nav img { width: 44px; height: 44px; }
+nav a { color: var(--ink); }
+.pill { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 44px; padding: 8px 20px; border: 0; border-radius: 99px; background: var(--card); color: var(--berry); font: 700 1rem var(--round); text-decoration: none; cursor: pointer; }
+.pill.main { background: var(--button); color: #fff; }
+.pill:hover { filter: brightness(1.06); }
+.pill svg { width: 21px; height: 21px; fill: currentColor; flex: none; }
+.lead { font-size: 1.2rem; max-width: 52ch; margin: 20px 0 28px; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.needs { margin-top: 12px; color: var(--soft); font-size: .95rem; }
+.hero { padding-top: 40px; }
+
+/* The mix: four songs in one strip, which come apart. */
+.mix { margin-top: 48px; padding: 24px; border-radius: 28px; background: var(--card); }
+.mix-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.strip { display: grid; grid-template-columns: 5fr 4fr 4.6fr 4fr; transition: gap .5s cubic-bezier(.3, 1.4, .5, 1); }
+.song svg { display: block; width: 100%; height: clamp(84px, 14vw, 150px); background: var(--label); transition: border-radius .4s, opacity .4s; fill: var(--c); }
+.song:first-child svg { border-radius: 18px 0 0 18px; } .song:last-child svg { border-radius: 0 18px 18px 0; }
+.song p { margin-top: 10px; font-size: .9rem; line-height: 1.35; overflow-wrap: anywhere; opacity: 0; transition: opacity .4s; }
+.song p span { color: var(--soft); display: block; }
+.cut .strip { gap: 14px; }
+.cut .song svg { border-radius: 18px; }
+.cut .song p { opacity: 1; }
+.cut .repeat svg { opacity: .3; }
+
+section { padding: 88px 0 0; }
+.intro { color: var(--soft); max-width: 60ch; margin-top: 14px; font-size: 1.08rem; }
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; margin: 36px 0 0; padding: 0; list-style: none; }
+.steps img { display: block; width: 100%; height: auto; border-radius: 16px; box-shadow: 0 18px 44px #4a355830; margin-bottom: 20px; }
+.steps p, dd { color: var(--soft); }
+.steps p { margin-top: 6px; }
+dl { margin: 32px 0 0; border-top: 1px solid var(--rule); }
+dl div { display: grid; grid-template-columns: 15rem 1fr; gap: 4px 32px; padding: 18px 0; border-bottom: 1px solid var(--rule); }
+dt { font: 700 1.08rem var(--round); } dd { margin: 0; max-width: 62ch; }
+.get { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 32px; }
+.get p { margin: 8px 0 18px; color: var(--soft); }
+pre { margin: 0; padding: 16px 20px; border-radius: 16px; background: #38284a; color: #ffe9f3; font: .92rem/1.8 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.thanks { margin-top: 96px; background: linear-gradient(160deg, var(--top), var(--bottom)); padding: 56px 0; }
+.thanks .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 24px 40px; }
+.thanks img { width: 120px; height: 120px; } .thanks div div { flex: 1 1 320px; }
+.thanks p { margin-top: 8px; }
+footer { padding: 28px 0 40px; color: var(--soft); font-size: .95rem; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; } footer span { margin-right: auto; }
+@media (max-width: 760px) {
+  .steps, .get, dl div { grid-template-columns: 1fr; }
+  .steps li { max-width: 420px; }
+  .hero { padding-top: 16px; } section { padding-top: 64px; }
+  .mix { padding: 16px; border-radius: 22px; }
+  .cut .strip { gap: 16px 12px; grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 480px) { nav .text { display: none; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="cup" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 5h16v1h1a4 4 0 0 1 0 8h-1.3A5 5 0 0 1 13 18H7a5 5 0 0 1-5-5zm16 3v4h1a2 2 0 0 0 0-4zM10 14.6l3.6-3.5a2.1 2.1 0 0 0-3.6-2.2 2.1 2.1 0 0 0-3.6 2.2zM3 20h14v2H3z"/></symbol></svg>
+<header>
+<div class="wrap">
+<nav aria-label="Main"><b><img src="icon.png" alt="">FadeSplit</b><a class="text" href="#get">Install</a><a class="text" href="https://github.com/andriitishchenko/FadeSplit">GitHub</a><a class="pill" href="https://ko-fi.com/W3R22DEK1W"><svg aria-hidden="true"><use href="#cup"/></svg>Support me on Ko-fi</a></nav>
+<div class="hero">
+<h1>Split long mixes back into songs</h1>
+<p class="lead">Drop an hour of music on FadeSplit. It hears where one song fades out and the next begins, and saves each one as its own file.</p>
+<div class="actions"><a class="pill main" href="https://github.com/andriitishchenko/FadeSplit/releases/latest">Download for Mac</a></div>
+<p class="needs">Free. Needs macOS 14 or later, on Apple silicon or Intel.</p>
+</div>
+<div class="mix" id="mix">
+<div class="mix-head"><h3>Night Drive.mp3</h3><button class="pill main" id="split" type="button" aria-pressed="false">Split</button></div>
+<div class="strip">
+<div class="song" style="--c:#d6457f"><svg preserveAspectRatio="none" aria-hidden="true"></svg><p>Night Drive_000.mp3</p></div>
+<div class="song" style="--c:#8f6fe0"><svg preserveAspectRatio="none" aria-hidden="true"></svg><p>Night Drive_001.mp3</p></div>
+<div class="song repeat" style="--c:#d6457f"><svg preserveAspectRatio="none" aria-hidden="true"></svg><p>Not saved<span>Same song as _000</span></p></div>
+<div class="song" style="--c:#e0743c"><svg preserveAspectRatio="none" aria-hidden="true"></svg><p>Night Drive_002.mp3</p></div>
+</div>
+</div>
+</div>
+</header>
+
+<main class="wrap">
+<section>
+<h2>Drop, press Split, done</h2>
+<ol class="steps">
+<li><img src="images/ready.png" width="1240" height="1440" loading="lazy" alt="The FadeSplit window with four mixes ready to split"><h3>Drop your mixes</h3><p>One or many at once.</p></li>
+<li><img src="images/working.png" width="1240" height="1440" loading="lazy" alt="FadeSplit listening for fade-outs, with the progress of each mix"><h3>Press Split</h3><p>Choose a folder. Several mixes are read at the same time.</p></li>
+<li><img src="images/done.png" width="1240" height="1440" loading="lazy" alt="FadeSplit has saved 94 tracks and lists the duplicates it skipped"><h3>Get your songs</h3><p>All in one folder, or each mix in its own.</p></li>
+</ol>
+</section>
+
+<section>
+<h2>What it does with your music</h2>
+<dl>
+<div><dt>Finds fade-outs</dt><dd>Most splitters look for silence. FadeSplit looks for the music fading away, so it does not need a silent gap, and it tells most pauses inside a song from its end.</dd></div>
+<div><dt>Keeps the quality</dt><dd>MP3, AAC and Apple Lossless are cut without being encoded again. WAV and AIFF stay as they are. Other formats your Mac can read are saved as FLAC.</dd></div>
+<div><dt>Skips repeats</dt><dd>The same song often comes back in several mixes. FadeSplit recognises it and saves it once. You can turn this off.</dd></div>
+<div><dt>Never overwrites</dt><dd>If a folder already has tracks with the same name, it asks for another one.</dd></div>
+<div><dt>Stays on your Mac</dt><dd>Your music is not uploaded. The app only asks GitHub whether there is a new version.</dd></div>
+</dl>
+</section>
+
+<section>
+<h2>What it cannot do</h2>
+<dl>
+<div><dt>Seamless DJ sets</dt><dd>Where songs are blended into each other at full volume there is no fade-out to find, and they stay in one track.</dd></div>
+<div><dt>Very short songs</dt><dd>A track is never shorter than 1 minute 45 seconds.</dd></div>
+<div><dt>Song titles</dt><dd>Tracks are numbered. FadeSplit does not look up their names.</dd></div>
+</dl>
+</section>
+
+<section id="get">
+<h2>Install FadeSplit</h2>
+<div class="get">
+<div><h3>With the installer</h3><p>Download the .pkg file from the latest release and open it. After that the app tells you about new versions itself.</p><a class="pill main" href="https://github.com/andriitishchenko/FadeSplit/releases/latest">Download for Mac</a></div>
+<div><h3>With Homebrew</h3><p>Run these two commands in Terminal.</p><pre tabindex="0">brew tap andriitishchenko/fadesplit https://github.com/andriitishchenko/FadeSplit
+brew install --cask fadesplit</pre></div>
+</div>
+</section>
+</main>
+
+<div class="thanks"><div class="wrap"><img src="icon.png" width="120" height="120" alt=""><div><h2>FadeSplit is free</h2><p>If it saved you an evening of cutting, you can buy me a coffee.</p></div><a class="pill main" href="https://ko-fi.com/W3R22DEK1W"><svg aria-hidden="true"><use href="#cup"/></svg>Support me on Ko-fi</a></div></div>
+<footer><div class="wrap"><span>FadeSplit for macOS</span><a href="https://github.com/andriitishchenko/FadeSplit">Source on GitHub</a><a href="https://github.com/andriitishchenko/FadeSplit/issues">Report a problem</a></div></footer>
+<script>
+{
+  // Loudness bars of a song that starts quietly and fades out. The repeated song has the shape of the first.
+  document.querySelectorAll(".song svg").forEach((svg, n) => {
+    const count = 46, seed = [1, 2, 1, 3][n];
+    let path = "";
+    for (let i = 0; i < count; i++) {
+      const beat = .62 + .2 * Math.sin(i * 1.9 * seed) + .18 * Math.sin(i * .37 + seed * 2);
+      const height = Math.max(3, 88 * beat * Math.min(1, (i + 2) / 6) * Math.min(1, (count - i) / 12));
+      path += `M${i * 4 + 1} ${50 - height / 2}h2.4v${height}h-2.4z`;
+    }
+    svg.setAttribute("viewBox", `0 0 ${count * 4} 100`);
+    svg.innerHTML = `<path d="${path}"/>`;
+  });
+  const button = document.getElementById("split"), mix = document.getElementById("mix");
+  button.addEventListener("click", () => {
+    const cut = mix.classList.toggle("cut");
+    button.textContent = cut ? "Put it back" : "Split";
+    button.setAttribute("aria-pressed", cut);
+  });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+# Build output and the generated project (xcodegen makes it from project.yml)
+FadeSplit.xcodeproj/
+build/
+xcuserdata/
+*.xcuserstate
+# Settings of a release build, and keys
+.env
+*.p8
+*.p12
+*.key
+.DS_Store

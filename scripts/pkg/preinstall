@@ -1,0 +1,18 @@
+#!/bin/bash
+# Run by the Installer as root before the new files are put in place: ends the running app, whoever started it.
+app='^/Applications/FadeSplit\.app/Contents/MacOS/FadeSplit'
+# For postinstall: whose app to open again. One left by an installation that failed must not count.
+users=/var/run/fadesplit-reopen
+/bin/rm -f "$users"
+running=$(/usr/bin/pgrep -f "$app") || exit 0
+/bin/ps -o uid= -p "$(echo $running | /usr/bin/tr ' ' ',')" | /usr/bin/sort -u > "$users"
+
+for signal in TERM KILL; do
+	/usr/bin/pkill -$signal -f "$app" || exit 0
+	end=$((SECONDS + 5))
+	while [ $SECONDS -lt $end ]; do
+		/usr/bin/pgrep -f "$app" >/dev/null || exit 0
+		sleep 0.1
+	done
+done
+exit 0

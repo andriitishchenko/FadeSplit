@@ -1,0 +1,48 @@
+name: FadeSplit
+options:
+  bundleIdPrefix: at
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: J4NANQ9H36
+    ENABLE_HARDENED_RUNTIME: YES
+targets:
+  FadeSplit:
+    type: application
+    platform: macOS
+    sources: [Core, App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: at.fadesplit
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: FadeSplit
+        CFBundleName: FadeSplit
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.music
+        ITSAppUsesNonExemptEncryption: false
+  FadeSplitTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests, Core, App/MCPServer.swift, App/SplitModel.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: at.fadesplit.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  FadeSplit:
+    build:
+      targets:
+        FadeSplit: all
+        FadeSplitTests: [test]
+    test:
+      targets: [FadeSplitTests]
