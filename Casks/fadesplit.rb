@@ -1,7 +1,7 @@
 cask "fadesplit" do
   version "1.0"
   # Set by `make pkg` together with the version.
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+  sha256 "d67dfa5a165aad5db9477532c487a3754cc2cf1dd9d1699ab6cdd44d3271109a"
 
   url "https://github.com/andriitishchenko/FadeSplit/releases/download/v#{version}/FadeSplit-#{version}.pkg"
   name "FadeSplit"
