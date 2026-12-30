@@ -27,7 +27,8 @@ struct AudioSource: Sendable {
         case (_, kAudioFormatMPEG4AAC), (_, kAudioFormatMPEG4AAC_HE), (_, kAudioFormatMPEG4AAC_HE_V2),
              (_, kAudioFormatMPEG4AAC_LD), (_, kAudioFormatMPEG4AAC_ELD), (_, kAudioFormatAppleLossless):
             method = .passthrough
-        case (kAudioFileMPEG4Type, kAudioFormatLinearPCM), (kAudioFileM4AType, kAudioFormatLinearPCM):
+        case (kAudioFileMPEG4Type, kAudioFormatLinearPCM), (kAudioFileM4AType, kAudioFormatLinearPCM),
+             (0x4D6F6F56, kAudioFormatLinearPCM):  // "MooV", QuickTime: macOS can only read it
             method = .pcm(kAudioFileWAVEType)
         case (let type, kAudioFormatLinearPCM):
             method = .pcm(type)
@@ -42,9 +43,20 @@ struct AudioSource: Sendable {
         case .mp3: "mp3"
         case .passthrough: "m4a"
         case .pcm(kAudioFileWAVEType): "wav"
-        case .pcm: url.pathExtension.isEmpty ? "wav" : url.pathExtension.lowercased()
+        case .pcm(let type): Self.pcmExtension(type, of: url)
         case .flac: "flac"
         }
+    }
+
+    /// The extension of the mix if it fits the file type, otherwise the usual one of the type.
+    private static func pcmExtension(_ type: AudioFileTypeID, of url: URL) -> String {
+        var type = type, list: Unmanaged<CFArray>?
+        var size = UInt32(MemoryLayout.size(ofValue: list))
+        let status = AudioFileGetGlobalInfo(kAudioFileGlobalInfo_ExtensionsForType,
+                                            UInt32(MemoryLayout.size(ofValue: type)), &type, &size, &list)
+        let known = status == noErr ? list?.takeRetainedValue() as? [String] ?? [] : []
+        let own = url.pathExtension.lowercased()
+        return known.contains(own) ? own : known.first ?? (own.isEmpty ? "wav" : own)
     }
 
     /// Writes the part between two times to a new file. MP3 and M4A also get the number and the album as tags.
@@ -107,8 +119,20 @@ struct AudioSource: Sendable {
             format.mFormatFlags = kAppleLosslessFormatFlag_24BitSourceData
             format.mChannelsPerFrame = channels
         }
+        // The same samples in the byte order the file type can hold.
+        if type == kAudioFileWAVEType, format.mFormatID == kAudioFormatLinearPCM {
+            format.mFormatFlags &= ~kAudioFormatFlagIsBigEndian
+            if format.mBitsPerChannel == 8, format.mFormatFlags & kAudioFormatFlagIsSignedInteger != 0 {
+                // 8-bit WAV has no sign, and the converter does not change it: 16 bits hold the same samples.
+                format.mBitsPerChannel = 16
+                format.mBytesPerFrame = 2 * channels
+                format.mBytesPerPacket = 2 * channels
+            }
+        } else if type == kAudioFileAIFCType, format.mBitsPerChannel > 8 {
+            format.mFormatFlags |= kAudioFormatFlagIsBigEndian
+        }
         let target = try AudioFile(writing: output, type: type, format: format)
-        // PCM goes through as it is; FLAC is unpacked to 32-bit integers, which hold every bit depth.
+        // PCM goes through without loss; FLAC is unpacked to 32-bit integers, which hold every bit depth.
         let samples = format.mFormatID == kAudioFormatLinearPCM ? format : AudioStreamBasicDescription(
             mSampleRate: rate, mFormatID: kAudioFormatLinearPCM,
             mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, mBytesPerPacket: 4 * channels,

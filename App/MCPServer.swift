@@ -39,7 +39,7 @@ final class MCPServer {
             }
         } catch {}
         // Let a running conversion finish its files.
-        while model.isWorking { try? await Task.sleep(for: .milliseconds(200)) }
+        while model.isWorking || model.isChoosing { try? await Task.sleep(for: .milliseconds(200)) }
         NSApp.terminate(nil)
     }
 
@@ -51,11 +51,12 @@ final class MCPServer {
             guard let json = try? JSONSerialization.jsonObject(with: line) else {
                 throw RPCError(code: -32700, message: "Parse error")
             }
-            guard let request = json as? [String: Any], let method = request["method"] as? String else {
+            let request = json as? [String: Any]
+            message["id"] = request?["id"]
+            guard let request, let method = request["method"] as? String else {
                 throw RPCError(code: -32600, message: "Invalid request")
             }
-            guard let id = request["id"] else { return nil }
-            message["id"] = id
+            guard message["id"] != nil else { return nil }
             message["result"] = try result(of: method, request["params"] as? [String: Any] ?? [:])
         } catch let error as RPCError {
             var details: [String: Any] = ["code": error.code, "message": error.message]
@@ -132,8 +133,9 @@ final class MCPServer {
     }
 
     private func call(_ tool: String, _ arguments: [String: Any]) throws -> [String: Any] {
-        if ["add_mixes", "remove_mix", "set_options", "split"].contains(tool), model.isWorking {
-            throw SplitError("A conversion is running.")
+        if ["add_mixes", "remove_mix", "set_options", "split"].contains(tool) {
+            if model.isWorking { throw SplitError("A conversion is running.") }
+            if model.isChoosing { throw SplitError("The user is choosing a folder in the app.") }
         }
         switch tool {
         case "add_mixes":
@@ -150,6 +152,7 @@ final class MCPServer {
                 return URL(filePath: path)
             })
         case "remove_mix":
+            guard model.phase == .ready else { throw SplitError("The conversion is finished. Add mixes to start a new list.") }
             guard let id = arguments["id"] as? String, let mix = model.mixes.first(where: { $0.id.uuidString == id })
             else { throw SplitError("There is no mix with this id.") }
             model.remove(mix)
@@ -171,9 +174,9 @@ final class MCPServer {
                 var isFolder: ObjCBool = false
                 guard path.hasPrefix("/"), FileManager.default.fileExists(atPath: path, isDirectory: &isFolder),
                       isFolder.boolValue else { throw SplitError("There is no folder at \(path).") }
-                Task { await model.split(to: URL(filePath: path, directoryHint: .isDirectory)) }
+                model.startSplit(to: URL(filePath: path, directoryHint: .isDirectory))
             } else {
-                Task { await model.chooseFolderAndSplit() }
+                model.chooseFolderAndSplit()
             }
             return text("Started.")
         case "list_tracks":

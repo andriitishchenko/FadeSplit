@@ -123,7 +123,7 @@ struct ContentView: View {
 
     private var splitButton: some View {
         Button {
-            Task { await model.chooseFolderAndSplit() }
+            model.chooseFolderAndSplit()
         } label: {
             Text("Split")
                 .font(.title3.bold())

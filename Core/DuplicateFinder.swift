@@ -30,7 +30,8 @@ enum DuplicateFinder {
         var best: (correlation: Float, a: ArraySlice<Float>, b: ArraySlice<Float>) = (0, [], [])
         for shift in -maxShift...maxShift {
             let x = a.dropFirst(max(shift, 0)), y = b.dropFirst(max(-shift, 0)), count = min(x.count, y.count)
-            guard count > 0, max(x.count, y.count) - count <= maxShift else { continue }
+            // A shorter overlap can match by chance.
+            guard count >= maxShift, max(x.count, y.count) - count <= maxShift else { continue }
             let value = correlation(x.prefix(count), y.prefix(count))
             if value > best.correlation { best = (value, x.prefix(count), y.prefix(count)) }
         }

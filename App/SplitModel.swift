@@ -30,6 +30,8 @@ final class SplitModel {
     var skipDuplicates = true
     var error: String?
     private(set) var phase = Phase.ready
+    /// The panel for the output folder is open.
+    private(set) var isChoosing = false
 
     /// Every running copy of the app has its own database; each conversion starts it anew.
     private let database = FileManager.default.temporaryDirectory
@@ -83,24 +85,57 @@ final class SplitModel {
         return try SessionDatabase(existing: database).entries()
     }
 
-    func chooseFolderAndSplit() async {
-        guard !isWorking else { return }
+    func chooseFolderAndSplit() {
+        guard !isWorking, !isChoosing else { return }
+        isChoosing = true
+        error = nil
+        Task {
+            let output = await Self.chooseFolder()
+            isChoosing = false
+            if let output { await split(to: output) }
+        }
+    }
+
+    /// Shown from the run loop: inside a task the panel would hold up all others of the main thread.
+    private static func chooseFolder() async -> URL? {
+        await withCheckedContinuation { answer in
+            RunLoop.main.perform {
+                MainActor.assumeIsolated { answer.resume(returning: runPanel()) }
+            }
+        }
+    }
+
+    private static func runPanel() -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.message = "Choose a folder for the tracks"
         panel.prompt = "Split"
-        guard panel.runModal() == .OK, let output = panel.url else { return }
-        await split(to: output)
+        return panel.runModal() == .OK ? panel.url : nil
     }
 
     /// Converts all mixes.
     func split(to output: URL) async {
-        guard !isWorking else { return }
+        guard begin() else { return }
+        await convert(to: output)
+    }
+
+    /// Like `split`, but returns at once, with the phase already changed.
+    func startSplit(to output: URL) {
+        guard begin() else { return }
+        Task { await convert(to: output) }
+    }
+
+    private func begin() -> Bool {
+        guard !isWorking else { return false }
         phase = .listening
         error = nil
         for index in mixes.indices { mixes[index].state = .waiting }
+        return true
+    }
+
+    private func convert(to output: URL) async {
         // Without this macOS slows the app down while its window is hidden.
         let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Splitting mixes")
         defer { ProcessInfo.processInfo.endActivity(activity) }

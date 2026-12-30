@@ -66,6 +66,15 @@ final class FadeSplitTests: XCTestCase {
         XCTAssertEqual(DuplicateFinder.duplicates(in: [curve(1), curve(2), curve(1), curve(2)]), [nil, nil, 0, 1])
     }
 
+    func testVeryShortTracksAreNotDuplicatesByChance() {
+        for count in [10, 30, 42] {
+            for seed in 1...50 {
+                let a = curve(seed).prefix(count), b = curve(seed + 100).prefix(count)
+                XCTAssertFalse(DuplicateFinder.isSame(Array(a), Array(b)), "\(count) values, seed \(seed)")
+            }
+        }
+    }
+
     // MARK: Whole sessions
 
     func testTogetherSkipsDuplicatesAcrossMixes() async throws {
@@ -143,6 +152,57 @@ final class FadeSplitTests: XCTestCase {
         XCTAssertEqual(try rows("SELECT error IS NOT NULL FROM source ORDER BY id"), ["1", "0"])
     }
 
+    func testPCMInTheOtherByteOrderIsKeptExactly() throws {
+        let samples: [Int16] = (0..<16000).map { Int16(truncatingIfNeeded: $0 &* 7919) }
+        func format(_ order: AudioFormatFlags) -> AudioStreamBasicDescription {
+            AudioStreamBasicDescription(
+                mSampleRate: 8000, mFormatID: kAudioFormatLinearPCM,
+                mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked | order, mBytesPerPacket: 2,
+                mFramesPerPacket: 1, mBytesPerFrame: 2, mChannelsPerFrame: 1, mBitsPerChannel: 16, mReserved: 0)
+        }
+        // macOS does not write these files itself: AIFF-C with little-endian samples, and QuickTime.
+        let bytes = samples.withUnsafeBytes { Data($0) }
+        for (name, data, result) in [("a.aifc", littleEndianAIFC(bytes), "aifc"), ("a.mov", quickTime(bytes), "wav"),
+                                     ("b.mov", quickTime(bytes, bits: 8), "wav")] {
+            let url = folder.appending(path: name), part = output.appending(path: "\(name).\(result)")
+            try data.write(to: url)
+            let source = try AudioSource(url: url)
+            XCTAssertEqual(source.fileExtension, result)
+            let written = expectation(description: name)
+            Task {
+                do { try await source.write(from: 0.5, to: 1.5, number: 1, album: "a", to: part) } catch { XCTFail("\(name): \(error)") }
+                written.fulfill()
+            }
+            wait(for: [written], timeout: 10)
+            let file = try AudioFile(reading: part)
+            XCTAssertEqual(file.length, 8000)
+            try file.setClientFormat(format(0))
+            var read = [Int16](repeating: 0, count: 8000)
+            XCTAssertEqual(try file.read(into: &read, frames: 8000, format: format(0)), 8000)
+            // With 8 bits only the upper half of each sample is in the file.
+            let expected = samples[4000..<12000].map { name == "b.mov" ? $0 & ~0xFF : $0 }
+            XCTAssertEqual(read, expected, name)
+        }
+    }
+
+    func testExtensionFitsTheFormat() throws {
+        let format = AudioStreamBasicDescription(
+            mSampleRate: 8000, mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked | kAudioFormatFlagIsBigEndian,
+            mBytesPerPacket: 2, mFramesPerPacket: 1, mBytesPerFrame: 2, mChannelsPerFrame: 1, mBitsPerChannel: 16, mReserved: 0)
+        for (name, type, expected) in [("a", kAudioFileAIFFType, "aiff"), ("a.AIF", kAudioFileAIFFType, "aif"),
+                                       ("a.wav", kAudioFileCAFType, "caf")] {
+            let made = folder.appending(path: "made"), url = folder.appending(path: name)
+            let file = try AudioFile(writing: made, type: type, format: format)
+            var samples = [Int16](repeating: 1, count: 100)
+            try file.write(&samples, frames: 100, format: format)
+            try file.close()
+            try FileManager.default.moveItem(at: made, to: url)
+            XCTAssertEqual(try AudioSource(url: url).fileExtension, expected, name)
+            try FileManager.default.removeItem(at: url)
+        }
+    }
+
     func testBadNamesAreRefused() async throws {
         for name in ["a/b", ".hidden"] {
             do {
@@ -191,6 +251,9 @@ final class FadeSplitTests: XCTestCase {
         XCTAssertEqual(try code(server, #"{"id":1,"method":"ping","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"1900-01-01"}}}"#), -32022)
         XCTAssertEqual(try code(server, "nonsense"), -32700)
         XCTAssertEqual(try code(server, "[1]"), -32600)
+        let invalid = try send(server, #"{"id":7}"#)
+        XCTAssertEqual(invalid["id"] as? Int, 7)
+        XCTAssertEqual((invalid["error"] as? [String: Any])?["code"] as? Int, -32600)
         XCTAssertEqual(try code(server, #"{"id":1,"method":"unknown"}"#), -32601)
         XCTAssertEqual(try code(server, #"{"id":1,"method":"tools/call","params":{"name":"unknown"}}"#), -32602)
     }
@@ -226,6 +289,23 @@ final class FadeSplitTests: XCTestCase {
     }
 
     @MainActor
+    func testMCPSplitChangesTheStateAtOnce() async throws {
+        let model = SplitModel(), server = MCPServer(model: model)
+        let path = try mix("a", [1]).path(percentEncoded: false), folder = output.path(percentEncoded: false)
+        XCTAssertFalse(try call(server, "add_mixes", #"{"paths":["\#(path)"]}"#).isError)
+        model.error = "old"
+        XCTAssertFalse(try call(server, "split", #"{"output":"\#(folder)"}"#).isError)
+        XCTAssertEqual(model.phase, .listening)
+        XCTAssertNil(model.error)
+        XCTAssertTrue(try call(server, "set_options", #"{"name":"late"}"#).isError)
+        while model.isWorking { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(model.phase, .finished)
+        XCTAssertEqual(files(), ["a_000.wav"])
+        XCTAssertTrue(try call(server, "remove_mix", #"{"id":"\#(model.mixes[0].id.uuidString)"}"#).isError)
+        XCTAssertEqual(model.mixes.count, 1)
+    }
+
+    @MainActor
     private func send(_ server: MCPServer, _ line: String) throws -> [String: Any] {
         let reply = try XCTUnwrap(server.reply(to: Data(line.utf8)))
         XCTAssertFalse(reply.contains(UInt8(ascii: "\n")))
@@ -246,6 +326,44 @@ final class FadeSplitTests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    private func bigEndian<T: FixedWidthInteger>(_ value: T) -> Data { withUnsafeBytes(of: value.bigEndian) { Data($0) } }
+
+    /// 16-bit mono at 8000 Hz.
+    private func littleEndianAIFC(_ samples: Data) -> Data {
+        func chunk(_ id: String, _ body: Data) -> Data { Data(id.utf8) + bigEndian(UInt32(body.count)) + body }
+        let rate = Data([0x40, 0x0B, 0xFA, 0, 0, 0, 0, 0, 0, 0])  // 8000 as an 80-bit float
+        let common = bigEndian(UInt16(1)) + bigEndian(UInt32(samples.count / 2)) + bigEndian(UInt16(16)) + rate
+            + Data("sowt".utf8) + Data([0, 0])
+        return chunk("FORM", Data("AIFC".utf8) + chunk("FVER", bigEndian(UInt32(0xA280_5140))) + chunk("COMM", common)
+            + chunk("SSND", Data(count: 8) + samples))
+    }
+
+    /// Big-endian mono at 8000 Hz, from 16-bit little-endian samples.
+    private func quickTime(_ samples: Data, bits: Int = 16) -> Data {
+        func atom(_ id: String, _ body: Data...) -> Data {
+            let body = body.reduce(Data(), +)
+            return bigEndian(UInt32(body.count + 8)) + Data(id.utf8) + body
+        }
+        func words(_ values: UInt32...) -> Data { values.reduce(Data()) { $0 + bigEndian($1) } }
+        let frames = UInt32(samples.count / 2), type = atom("ftyp", Data("qt  ".utf8), words(0), Data("qt  ".utf8))
+        let matrix = words(0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x4000_0000)
+        var swapped = samples
+        for i in stride(from: 0, to: swapped.count, by: 2) { swapped.swapAt(i, i + 1) }
+        if bits == 8 { swapped = Data(stride(from: 0, to: swapped.count, by: 2).map { swapped[$0] }) }
+        let sound = atom("twos", words(0, 1, 0, 0), bigEndian(UInt16(1)), bigEndian(UInt16(bits)), words(0, 8000 << 16))
+        let table = atom("stbl", atom("stsd", words(0, 1), sound), atom("stts", words(0, 1, frames, 1)),
+                         atom("stsc", words(0, 1, 1, frames, 1)), atom("stsz", words(0, UInt32(bits / 8), frames)),
+                         atom("stco", words(0, 1, UInt32(type.count + 8))))
+        let data = atom("dinf", atom("dref", words(0, 1), atom("url ", words(1))))
+        let media = atom("mdia", atom("mdhd", words(0, 0, 0, 8000, frames, 0)),
+                         atom("hdlr", words(0), Data("mhlrsoun".utf8), words(0, 0, 0), Data([0])),
+                         atom("minf", atom("smhd", words(0, 0)), data, table))
+        let track = atom("trak", atom("tkhd", words(7, 0, 0, 1, 0, frames, 0, 0, 0, 0x0100_0000), matrix, words(0, 0)), media)
+        let movie = atom("moov", atom("mvhd", words(0, 0, 0, 8000, frames, 0x10000, 0x0100_0000, 0, 0), matrix,
+                                      words(0, 0, 0, 0, 0, 0, 2)), track)
+        return type + atom("mdat", swapped) + movie
+    }
 
     /// Loudness of a made-up song that ends with a fade-out.
     private func song(_ seed: Int, seconds: Int) -> [Double] {
